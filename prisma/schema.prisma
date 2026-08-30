@@ -1,0 +1,149 @@
+// NEX RIFAS — esquema de base de datos
+// Ver ARCHITECTURE.md para el detalle de decisiones de diseño.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum RaffleStatus {
+  draft
+  published
+  closed
+  drawn
+  cancelled
+}
+
+enum NumberStatus {
+  available
+  reserved
+  payment_reported
+  confirmed
+  winner
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  name         String
+  phone        String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  raffles         Raffle[]
+  confirmedNumbers RaffleNumber[] @relation("ConfirmedBy")
+  executedDraws   Draw[]         @relation("ExecutedBy")
+
+  @@map("users")
+}
+
+model Raffle {
+  id                     String       @id @default(uuid())
+  organizerId            String       @map("organizer_id")
+  slug                   String       @unique
+  title                  String
+  description            String
+  coverImageUrl          String?      @map("cover_image_url")
+  totalNumbers           Int          @map("total_numbers")
+  numberPrice            Decimal      @map("number_price") @db.Decimal(12, 2)
+  currency               String       @default("ARS")
+  drawDate               DateTime     @map("draw_date")
+  status                 RaffleStatus @default(draft)
+  contactInfo            Json         @map("contact_info")
+  paymentInstructions    String       @map("payment_instructions")
+  reservationTtlMinutes  Int          @default(30) @map("reservation_ttl_minutes")
+  drawCommitmentHash     String?      @map("draw_commitment_hash")
+  drawSeed               String?      @map("draw_seed")
+  drawAlgorithmVersion   String?      @map("draw_algorithm_version")
+  createdAt              DateTime     @default(now()) @map("created_at")
+  updatedAt              DateTime     @updatedAt @map("updated_at")
+  publishedAt            DateTime?    @map("published_at")
+
+  organizer    User           @relation(fields: [organizerId], references: [id])
+  prizes       Prize[]
+  numbers      RaffleNumber[]
+  participants Participant[]
+  draws        Draw[]
+
+  @@index([organizerId])
+  @@map("raffles")
+}
+
+model Prize {
+  id          String  @id @default(uuid())
+  raffleId    String  @map("raffle_id")
+  title       String
+  description String?
+  imageUrl    String? @map("image_url")
+  position    Int     @default(0)
+
+  raffle Raffle @relation(fields: [raffleId], references: [id], onDelete: Cascade)
+  draws  Draw[]
+
+  @@index([raffleId])
+  @@map("raffle_prizes")
+}
+
+model RaffleNumber {
+  id                    String       @id @default(uuid())
+  raffleId              String       @map("raffle_id")
+  number                Int
+  status                NumberStatus @default(available)
+  participantId         String?      @map("participant_id")
+  reservedAt            DateTime?    @map("reserved_at")
+  reservationExpiresAt  DateTime?    @map("reservation_expires_at")
+  paymentReportedAt     DateTime?    @map("payment_reported_at")
+  confirmedAt           DateTime?    @map("confirmed_at")
+  confirmedById         String?      @map("confirmed_by")
+
+  raffle      Raffle       @relation(fields: [raffleId], references: [id], onDelete: Cascade)
+  participant Participant? @relation(fields: [participantId], references: [id])
+  confirmedBy User?        @relation("ConfirmedBy", fields: [confirmedById], references: [id])
+
+  @@unique([raffleId, number])
+  @@index([raffleId, status])
+  @@map("raffle_numbers")
+}
+
+model Participant {
+  id        String   @id @default(uuid())
+  raffleId  String   @map("raffle_id")
+  name      String
+  phone     String
+  email     String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  raffle  Raffle         @relation(fields: [raffleId], references: [id], onDelete: Cascade)
+  numbers RaffleNumber[]
+  draws   Draw[]
+
+  @@index([raffleId])
+  @@map("participants")
+}
+
+/// Registro append-only del sorteo. La aplicación nunca actualiza ni borra filas de esta tabla.
+model Draw {
+  id                      String   @id @default(uuid())
+  raffleId                String   @map("raffle_id")
+  prizeId                 String?  @map("prize_id")
+  seed                    String
+  commitmentHash          String   @map("commitment_hash")
+  algorithmVersion        String   @map("algorithm_version")
+  eligibleNumbersSnapshot Json     @map("eligible_numbers_snapshot")
+  winningNumber           Int      @map("winning_number")
+  participantId           String   @map("participant_id")
+  executedAt              DateTime @default(now()) @map("executed_at")
+  executedById            String   @map("executed_by")
+
+  raffle      Raffle      @relation(fields: [raffleId], references: [id], onDelete: Cascade)
+  prize       Prize?      @relation(fields: [prizeId], references: [id])
+  participant Participant @relation(fields: [participantId], references: [id])
+  executedBy  User        @relation("ExecutedBy", fields: [executedById], references: [id])
+
+  @@index([raffleId])
+  @@map("draws")
+}

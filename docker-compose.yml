@@ -1,0 +1,15 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nexrifas
+      POSTGRES_PASSWORD: nexrifas
+      POSTGRES_DB: nexrifas
+    ports:
+      - "5432:5432"
+    volumes:
+      - nexrifas_db_data:/var/lib/postgresql/data
+
+volumes:
+  nexrifas_db_data:
